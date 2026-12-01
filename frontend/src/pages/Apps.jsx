@@ -3,6 +3,7 @@ import { useApps, useUpdateApp } from "../hooks";
 import { LoadingPage, ErrorBanner, EmptyState } from "../components/States";
 import ImportModal from "../components/ImportModal";
 import AppDrawer from "../components/AppDrawer";
+import AppIcon from "../components/AppIcon";
 
 const Z = {
   accent: "#4B5EDE", accentLight: "#EEF0FD", accentText: "#3730A3",
@@ -131,8 +132,13 @@ export default function Apps() {
                     onMouseEnter={e => e.currentTarget.style.background = "#F0F4FF"}
                     onMouseLeave={e => e.currentTarget.style.background = "transparent"}>
                     <td style={{ padding: "12px 16px" }}>
-                      <p style={{ margin: 0, fontWeight: 600, fontSize: 13, color: Z.textPrimary }}>{app.name}</p>
-                      <p style={{ margin: 0, fontSize: 12, color: Z.textMuted }}>{app.vendor}</p>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <AppIcon app={app} size={28} />
+                        <div style={{ minWidth: 0 }}>
+                          <p style={{ margin: 0, fontWeight: 600, fontSize: 13, color: Z.textPrimary }}>{app.name}</p>
+                          <p style={{ margin: 0, fontSize: 12, color: Z.textMuted }}>{app.vendor}</p>
+                        </div>
+                      </div>
                     </td>
                     <td style={{ padding: "12px 16px", fontSize: 13, color: Z.textSecondary }}>{app.category}</td>
                     <td style={{ padding: "12px 16px", fontSize: 13, color: Z.textSecondary }}>{app.department ?? "—"}</td>
