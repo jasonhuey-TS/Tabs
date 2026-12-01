@@ -8,6 +8,13 @@ x-backend-env: &backend-env
   SECRET_KEY: ${SECRET_KEY}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+  # Roles (Admin / Viewer) from Okta groups. AUTH_MODE: off (no checks) -> log (check and record, block nothing) -> enforce.
+  AUTH_MODE: ${AUTH_MODE:-off}
+  OIDC_ISSUER: ${OIDC_ISSUER:-https://thoughtspot.okta.com/oauth2/default}
+  OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}                 # your Okta app's client ID: set it as its own variable in Coolify
+  ADMIN_GROUPS: ${ADMIN_GROUPS:-Tab-Admins}
+  VIEWER_GROUPS: ${VIEWER_GROUPS:-Tab-Viewers}
+  BREAK_GLASS_ADMINS: ${BREAK_GLASS_ADMINS:-}
   DATABASE_URL: postgresql+asyncpg://saas_manager:${DB_PASSWORD:-saas_manager}@db:5432/saas_manager
   REDIS_URL: redis://redis:6379/0
   CELERY_BROKER_URL: redis://redis:6379/0
@@ -154,6 +161,12 @@ services:
       OAUTH2_PROXY_REVERSE_PROXY: "true"
       OAUTH2_PROXY_COOKIE_SECURE: "true"
       OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      # Hand Tab the signed Okta ID token, so Tab can check who is asking and what role they have.
+      OAUTH2_PROXY_PASS_AUTHORIZATION_HEADER: "true"
+      # Keep sessions alive past the ID token's one-hour life. Needs "Refresh Token" turned on for the Okta app.
+      # To undo without editing this file, set OAUTH_SCOPE to: openid email profile   (and OAUTH_COOKIE_REFRESH to: 0)
+      OAUTH2_PROXY_SCOPE: ${OAUTH_SCOPE:-openid email profile offline_access}
+      OAUTH2_PROXY_COOKIE_REFRESH: ${OAUTH_COOKIE_REFRESH:-50m}
       OAUTH2_PROXY_API_ROUTES: ^/api/                    # unauthenticated API calls get a 401, not a redirect page
       # The one page employees open from Slack (signed, expiring link). Keep this exact and anchored.
       OAUTH2_PROXY_SKIP_AUTH_ROUTES: ^/api/v1/reclamation/respond$
