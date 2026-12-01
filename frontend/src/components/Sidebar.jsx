@@ -6,6 +6,7 @@ const Z = {
   navyBorder: "rgba(255,255,255,0.08)", navyLabel: "rgba(168,184,216,0.55)", accent: "#4B5EDE",
 };
 const STORE_KEY = "tab.nav.collapsed";
+export const SIDEBAR_WIDTH = 228;          // other full-height views start at this edge so the menu stays visible beside them
 
 // Icons are drawn here, not loaded from an icon font, so they appear even where a network or security policy blocks outside fonts.
 const I = {
@@ -45,7 +46,7 @@ const ACCESS = { id: "access", icon: "access", label: "Access" };
 function NavBtn({ item, isActive, onClick }) {
   return (
     <button
-      onClick={() => onClick(item.id)} data-nav={item.id} aria-current={isActive ? "page" : undefined}
+      onClick={() => { window.dispatchEvent(new CustomEvent("tab:nav-click", { detail: { page: item.id } })); onClick(item.id); }} data-nav={item.id} aria-current={isActive ? "page" : undefined}
       style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, padding: "7px 12px", borderRadius: 8, border: "none", background: isActive ? Z.navyActive : "transparent",
                color: isActive ? Z.navyTextActive : Z.navyText, cursor: "pointer", fontSize: 13, fontWeight: isActive ? 600 : 400, marginBottom: 1, textAlign: "left", transition: "background 0.1s, color 0.1s" }}
       onMouseEnter={e => { if (!isActive) { e.currentTarget.style.background = Z.navyHover; e.currentTarget.style.color = "#fff"; } }}
@@ -70,7 +71,7 @@ export default function Sidebar({ active, onNav }) {
     return next;
   });
   return (
-    <aside style={{ width: 228, minWidth: 228, background: Z.navy, display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+    <aside style={{ width: SIDEBAR_WIDTH, minWidth: SIDEBAR_WIDTH, background: Z.navy, display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <div style={{ padding: "1.1rem 1.5rem 0.9rem", borderBottom: `1px solid ${Z.navyBorder}`, flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div style={{ width: 32, height: 32, borderRadius: 8, background: Z.accent, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" }}><Icon name="logo" size={17} /></div>

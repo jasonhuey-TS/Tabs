@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import AppUsers from "./AppUsers";
 import AppOverview from "./AppOverview";
 import AppIcon from "./AppIcon";
+import { SIDEBAR_WIDTH } from "./Sidebar";
 import { AlertsTab, AppInfoTab, ContractsTab, DocumentsTab, HistoryTab, NotesDialog, PaymentsTab, SavingsTab, SentimentTab, ThresholdDialog } from "./AppTabs";
 
 const Z = {
@@ -111,6 +112,12 @@ export default function AppDrawer({ app, onClose }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // The menu stays visible beside this view, so clicking any item in it (even the page you are already on) should take you there: close the app.
+  useEffect(() => {
+    window.addEventListener("tab:nav-click", onClose);
+    return () => window.removeEventListener("tab:nav-click", onClose);
+  }, [onClose]);
+
   if (!app) return null;
 
   // Keep content in a centered column (max 1100px) on wide screens.
@@ -136,9 +143,9 @@ export default function AppDrawer({ app, onClose }) {
     <>
       {dialog === "threshold" && <ThresholdDialog app={app} settings={settings} onClose={() => setDialog(null)} onSaved={() => { loadSettings(); setUsersRefresh(n => n + 1); }} />}
       {dialog === "notes" && <NotesDialog app={app} settings={settings} onClose={() => setDialog(null)} onSaved={loadSettings} />}
-      {/* Full-screen view */}
-      <div style={{
-        position: "fixed", inset: 0,
+      {/* Full-height view beside the menu */}
+      <div data-app-drawer style={{
+        position: "fixed", top: 0, right: 0, bottom: 0, left: SIDEBAR_WIDTH,
         background: Z.cardBg, zIndex: 101, overflow: "hidden",
         display: "flex", flexDirection: "column",
       }}>
