@@ -37,7 +37,7 @@ async def require_access(request: Request) -> None:
         return
     decision = await ac.authorize(cfg, get_jwks(cfg) if not cfg.cannot_verify else None, request.method, request.url.path, request.headers)
     if decision.identity is not None:
-        request.state.user = {"email": decision.identity.email, "name": decision.identity.name, "role": decision.role, "groups": list(decision.identity.groups)}
+        request.state.user = {"email": decision.identity.email, "name": decision.identity.name, "role": decision.role, "via": decision.via, "groups": list(decision.identity.groups)}
         await access_service.record(decision, request.method, request.url.path, client_ip(request))
     if decision.block:
         raise HTTPException(status_code=decision.status, detail=decision.reason)

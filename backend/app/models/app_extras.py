@@ -210,3 +210,11 @@ class AccessUser(Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
+
+class AccessGroups(Base):
+    """The Okta groups each person's sign-in carried the last time Tab saw them, so an admin can tell why someone has no role."""
+    __tablename__ = "access_groups"
+    email: Mapped[str] = mapped_column(String(255), primary_key=True)
+    groups: Mapped[str | None] = mapped_column(Text)               # a JSON list
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+

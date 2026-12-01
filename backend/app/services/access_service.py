@@ -1,13 +1,14 @@
 """Remembering who has signed in and what they did, and reporting it to admins."""
 import csv
 import io
+import json
 import time
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app.models.app_extras import AccessUser, AuditLog
+from app.models.app_extras import AccessGroups, AccessUser, AuditLog
 
 TOUCH_EVERY = 300                    # seconds between "last seen" updates for one person, so reading a page doesn't write to the database
 PRUNE_EVERY = 86400
@@ -29,7 +30,9 @@ async def record(decision, method: str, path: str, ip: str = None, session_facto
     ident, now = decision.identity, clock()
     if ident is None:
         return
-    touch = now - _last_touch.get(ident.email, 0) >= TOUCH_EVERY
+    signature = (decision.role, tuple(ident.groups))
+    last = _last_touch.get(ident.email)
+    touch = last is None or now - last[0] >= TOUCH_EVERY or last[1] != signature                    # on a schedule, and straight away when someone's role or groups change
     prune = decision.record and now - _last_prune[0] >= PRUNE_EVERY
     if not (decision.record or touch):
         return
@@ -42,11 +45,13 @@ async def record(decision, method: str, path: str, ip: str = None, session_facto
             if touch:
                 stmt = pg_insert(AccessUser).values(email=ident.email, name=ident.name or None, role=decision.role, first_seen_at=stamp, last_seen_at=stamp)
                 await db.execute(stmt.on_conflict_do_update(index_elements=["email"], set_={"name": stmt.excluded.name, "role": stmt.excluded.role, "last_seen_at": stmt.excluded.last_seen_at}))
+                seen = pg_insert(AccessGroups).values(email=ident.email, groups=json.dumps(list(ident.groups))[:4000], updated_at=stamp)
+                await db.execute(seen.on_conflict_do_update(index_elements=["email"], set_={"groups": seen.excluded.groups, "updated_at": seen.excluded.updated_at}))
             if prune:
                 await db.execute(delete(AuditLog).where(AuditLog.at < stamp - timedelta(days=RETAIN_DAYS)))
             await db.commit()
         if touch:
-            _last_touch[ident.email] = now
+            _last_touch[ident.email] = (now, signature)
         if prune:
             _last_prune[0] = now
     except Exception:
@@ -72,8 +77,14 @@ class AccessService:
 
     async def overview(self, cfg) -> dict:
         since = datetime.now(timezone.utc) - timedelta(days=WINDOW_DAYS)
-        users = [{"email": e, "name": n, "role": r, "first_seen_at": _iso(f), "last_seen_at": _iso(l)} for e, n, r, f, l in (await self.db.execute(
-            select(AccessUser.email, AccessUser.name, AccessUser.role, AccessUser.first_seen_at, AccessUser.last_seen_at).order_by(AccessUser.last_seen_at.desc()).limit(200))).all()]
+        people = (await self.db.execute(select(AccessUser.email, AccessUser.name, AccessUser.role, AccessUser.first_seen_at, AccessUser.last_seen_at).order_by(AccessUser.last_seen_at.desc()).limit(200))).all()
+        received = {}
+        for email, raw in (await self.db.execute(select(AccessGroups.email, AccessGroups.groups))).all():
+            try:
+                received[email] = [str(g) for g in json.loads(raw or "[]")]
+            except ValueError:
+                received[email] = []
+        users = [{"email": e, "name": n, "role": r, "first_seen_at": _iso(f), "last_seen_at": _iso(l), "groups": received.get(e)} for e, n, r, f, l in people]      # None = not recorded yet
         blocked = would = changes = 0
         for allowed, was_blocked, n in (await self.db.execute(select(AuditLog.allowed, AuditLog.blocked, func.count()).where(AuditLog.at >= since).group_by(AuditLog.allowed, AuditLog.blocked))).all():
             n = int(n or 0)

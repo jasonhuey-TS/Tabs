@@ -15,6 +15,13 @@ const MODE = {
   enforce: ["Enforcing", Z.good, "Viewers can look but not change anything. Everyone without a group is turned away."],
 };
 const OUTCOME = { Allowed: Z.good, Blocked: Z.poor, "Would be blocked": Z.fair };
+const WHY = { break_glass: "Your email is on the always-admin list.", admin_group: "You're in an admin group in Okta.", viewer_group: "You're in a viewer group in Okta." };
+
+function Groups({ list }) {
+  if (list === null || list === undefined) return <span style={{ color: Z.textMuted }}>not recorded yet</span>;
+  if (list.length === 0) return <span data-groups="none" style={{ color: Z.poor, fontWeight: 600 }}>none received</span>;
+  return <span data-groups="some">{list.map(g => <span key={g} style={{ display: "inline-block", fontSize: 11.5, padding: "1px 7px", borderRadius: 100, background: "#F3F4F6", color: Z.textSecondary, marginRight: 4, marginBottom: 2 }}>{g}</span>)}</span>;
+}
 
 function Pill({ role }) {
   const c = role === "admin" ? [Z.accent, Z.accentLight] : role === "viewer" ? [Z.textSecondary, "#F3F4F6"] : [Z.poor, Z.poorLight];
@@ -28,6 +35,8 @@ export default function Access() {
   const [blockedOnly, setBlockedOnly] = useState(false);
   const [changesOnly, setChangesOnly] = useState(false);
   const [rows, setRows] = useState(null);
+  const [you, setYou] = useState(null);
+  useEffect(() => { api.get("/me").then(setYou).catch(() => setYou(null)); }, []);
   useEffect(() => { api.get("/access/overview").then(setO).catch(e => setError(e.message || "Could not load access details")); }, []);
   const qs = useCallback(() => new URLSearchParams({ ...(q.trim() && { email: q.trim() }), ...(blockedOnly && { only_blocked: "true" }), ...(changesOnly && { only_changes: "true" }) }).toString(), [q, blockedOnly, changesOnly]);
   useEffect(() => { const t = setTimeout(() => api.get(`/access/audit?${qs()}`).then(r => setRows(r.rows)).catch(() => setRows([])), q ? 250 : 0); return () => clearTimeout(t); }, [qs, q]);
@@ -57,6 +66,15 @@ export default function Access() {
           </div>)}
       </div>
 
+      {you && you.enabled && (
+        <div style={card} data-card="you">
+          <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 6 }}>How Tab sees you</div>
+          <div data-you-role style={{ fontSize: 13.5, marginBottom: 6 }}><Pill role={you.role === "none" ? null : you.role} /> <span style={{ marginLeft: 6 }}>{you.role === "none" ? "None of the groups Okta sent match a Tab role." : WHY[you.via] || ""}</span></div>
+          <div data-you-groups style={{ fontSize: 13, color: Z.textSecondary }}>Groups Okta sent with your sign-in: <Groups list={you.groups} /></div>
+          {you.via === "break_glass" && <div data-you-note style={{ marginTop: 8, background: Z.fairLight, border: "1px solid #FDE68A", color: Z.fair, borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>You're an admin because of the always-admin list, so this doesn't show whether Okta's groups are working. Check the groups listed for other people below.</div>}
+          {(you.groups || []).length === 0 && you.groups !== undefined && <div data-you-empty style={{ marginTop: 8, background: Z.poorLight, border: "1px solid #FECACA", color: Z.poor, borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>Okta sent no groups at all, so the groups can't decide anyone's role. In Okta, check the <code>groups</code> claim: it should be on the default authorization server, included in the ID token (Always), with a filter that matches your group names. Then sign out and in again.</div>}
+        </div>)}
+
       {o.would_block.length > 0 && (
         <div style={card} data-card="would-block">
           <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 2 }}>What would be blocked once roles are enforced</div>
@@ -67,9 +85,14 @@ export default function Access() {
 
       <div style={card} data-card="people">
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>Who has signed in ({n(o.users.length)})</div>
+        {o.users.some(u => !u.role) && (
+          <div data-no-role-help style={{ background: Z.fairLight, border: "1px solid #FDE68A", color: Z.fair, borderRadius: 8, padding: "8px 12px", fontSize: 13, lineHeight: 1.5, marginBottom: 10 }}>
+            Someone shows <strong>No role</strong>? Look at what Okta sent for them. If their groups don't include {[...o.admin_groups, ...o.viewer_groups].join(" or ") || "a Tab group"}, Okta isn't sending that group: check they're in it, that the <code>groups</code> claim is set up, and that they've signed out and in again.
+            If the group <em>is</em> listed, the name in Tab's settings doesn't match it exactly (capitals don't matter, spaces do).
+          </div>)}
         {o.users.length === 0 ? <div style={{ fontSize: 13, color: Z.textMuted }}>{o.effective_mode === "off" ? "Not recorded while roles are off." : "Nobody yet."}</div> : (
-          <table style={{ width: "100%", borderCollapse: "collapse" }}><thead><tr><th style={th}>Person</th><th style={th}>Role</th><th style={th}>First seen</th><th style={th}>Last seen</th></tr></thead>
-            <tbody>{o.users.map(u => <tr key={u.email} data-person={u.email}><td style={td}><div style={{ fontWeight: 600 }}>{u.name || u.email}</div>{u.name && <div style={{ fontSize: 12, color: Z.textMuted }}>{u.email}</div>}</td><td style={td}><Pill role={u.role} /></td><td style={td}>{when(u.first_seen_at)}</td><td style={td}>{when(u.last_seen_at)}</td></tr>)}</tbody></table>)}
+          <table style={{ width: "100%", borderCollapse: "collapse" }}><thead><tr><th style={th}>Person</th><th style={th}>Role</th><th style={th}>Groups Okta sent</th><th style={th}>First seen</th><th style={th}>Last seen</th></tr></thead>
+            <tbody>{o.users.map(u => <tr key={u.email} data-person={u.email}><td style={td}><div style={{ fontWeight: 600 }}>{u.name || u.email}</div>{u.name && <div style={{ fontSize: 12, color: Z.textMuted }}>{u.email}</div>}</td><td style={td}><Pill role={u.role} /></td><td style={td}><Groups list={u.groups} /></td><td style={td}>{when(u.first_seen_at)}</td><td style={td}>{when(u.last_seen_at)}</td></tr>)}</tbody></table>)}
       </div>
 
       <div style={card} data-card="activity">

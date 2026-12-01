@@ -107,6 +107,7 @@ class Decision:
     reason: str = ""
     identity: Identity = None
     role: str = None
+    via: str = None                 # why: break_glass | admin_group | viewer_group
     record: bool = False            # write this to the audit log
 
 
@@ -203,16 +204,20 @@ class JwksCache:
 
 
 # ------------------------------------------------------------------------------------------------ roles and permissions
-def role_for(identity: Identity, cfg: AccessConfig):
-    """'admin', 'viewer' or None. A break-glass email is always an admin; otherwise the person's Okta groups decide, and admin wins."""
+def role_source(identity: Identity, cfg: AccessConfig):
+    """(role, why): 'admin', 'viewer' or None, and what decided it. A break-glass email is always an admin; otherwise the person's Okta groups decide, and admin wins."""
     if identity.email in cfg.break_glass:
-        return "admin"
+        return "admin", "break_glass"
     mine = {g.lower() for g in identity.groups}
     if mine & {g.lower() for g in cfg.admin_groups}:
-        return "admin"
+        return "admin", "admin_group"
     if mine & {g.lower() for g in cfg.viewer_groups}:
-        return "viewer"
-    return None
+        return "viewer", "viewer_group"
+    return None, None
+
+
+def role_for(identity: Identity, cfg: AccessConfig):
+    return role_source(identity, cfg)[0]
 
 
 def may(role: str, method: str, path: str):
@@ -245,8 +250,8 @@ async def authorize(cfg: AccessConfig, jwks, method: str, path: str, headers, no
     if cfg.cannot_verify:
         return Decision(allowed=not enforce, block=enforce, status=503, reason=cfg.problem) if enforce else Decision()
 
-    def refused(status, reason, identity=None, role=None):
-        return Decision(allowed=False, block=enforce, status=status, reason=reason, identity=identity, role=role, record=identity is not None)
+    def refused(status, reason, identity=None, role=None, via=None):
+        return Decision(allowed=False, block=enforce, status=status, reason=reason, identity=identity, role=role, via=via, record=identity is not None)
 
     token = bearer(headers)
     if not token:
@@ -257,12 +262,12 @@ async def authorize(cfg: AccessConfig, jwks, method: str, path: str, headers, no
         return refused(401, f"{exc} Reload the page to sign in again.")
     except VerifierUnavailable:
         return refused(503, "Tab couldn't check your sign-in just now. Try again in a minute.")
-    role = role_for(identity, cfg)
+    role, via = role_source(identity, cfg)
     if path.rstrip("/") == ME_PATH:
-        return Decision(identity=identity, role=role)
+        return Decision(identity=identity, role=role, via=via)
     if role is None:
         return refused(403, no_access_message(cfg), identity)
     allowed, reason = may(role, method, path)
     if not allowed:
-        return Decision(allowed=False, block=enforce, status=403, reason=reason, identity=identity, role=role, record=True)
-    return Decision(identity=identity, role=role, record=method.upper() not in SAFE_METHODS)
+        return Decision(allowed=False, block=enforce, status=403, reason=reason, identity=identity, role=role, via=via, record=True)
+    return Decision(identity=identity, role=role, via=via, record=method.upper() not in SAFE_METHODS)

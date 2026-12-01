@@ -16,7 +16,8 @@ async def me(request: Request):
     cfg, user = get_config(), getattr(request.state, "user", None)
     if cfg.effective_mode == "off" or not user:
         return {"enabled": False, "enforcing": False, "mode": cfg.effective_mode, "role": "admin", "email": None, "name": None}
-    out = {"enabled": True, "enforcing": cfg.effective_mode == "enforce", "mode": cfg.effective_mode, "role": user["role"] or "none", "email": user["email"], "name": user["name"] or user["email"]}
+    out = {"enabled": True, "enforcing": cfg.effective_mode == "enforce", "mode": cfg.effective_mode, "role": user["role"] or "none", "email": user["email"], "name": user["name"] or user["email"],
+           "via": user.get("via"), "groups": user.get("groups") or []}
     if not user["role"]:
         out["message"] = no_access_message(cfg)                 # which Okta group to ask for
     return out
