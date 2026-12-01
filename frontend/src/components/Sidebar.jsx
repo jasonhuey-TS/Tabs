@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMe } from "../auth/MeContext";
 
 const Z = {
   navy: "#1B2A4A", navyHover: "#243761", navyActive: "#2E4785", navyText: "#A8B8D8", navyTextActive: "#FFFFFF",
@@ -25,6 +26,7 @@ const I = {
   logo: <><path d="M12 3l9 5-9 5-9-5z" /><path d="M3 13l9 5 9-5" /></>,
   user: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></>,
   chevron: <><path d="M9 6l6 6-6 6" /></>,
+  access: <><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M9 12l2 2 4-4" /></>,
 };
 const Icon = ({ name, size = 17 }) => (
   <svg data-icon={name} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>{I[name]}</svg>
@@ -38,6 +40,7 @@ export const GROUPS = [
   { id: "sources", label: "Data sources", items: [{ id: "integration-library", icon: "library", label: "Integration Library" }, { id: "zylo", icon: "zylo", label: "Zylo Sync" }, { id: "sync", icon: "sync", label: "Sync" }] },
 ];
 const PINNED = { id: "settings", icon: "settings", label: "Settings" };
+const ACCESS = { id: "access", icon: "access", label: "Access" };
 
 function NavBtn({ item, isActive, onClick }) {
   return (
@@ -58,6 +61,8 @@ function readCollapsed() {
 }
 
 export default function Sidebar({ active, onNav }) {
+  const { me } = useMe();
+  const signedIn = !!(me && me.enabled);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggle = id => setCollapsed(c => {
     const next = { ...c, [id]: !c[id] };
@@ -91,14 +96,17 @@ export default function Sidebar({ active, onNav }) {
       </nav>
 
       <div style={{ padding: "0.5rem 0.75rem 0.4rem", borderTop: `1px solid ${Z.navyBorder}`, flexShrink: 0 }}>
+        {me && me.role === "admin" && <NavBtn item={ACCESS} isActive={active === ACCESS.id} onClick={onNav} />}
         <NavBtn item={PINNED} isActive={active === PINNED.id} onClick={onNav} />
       </div>
       <div style={{ padding: "0.7rem 1.25rem", borderTop: `1px solid ${Z.navyBorder}`, flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <div style={{ width: 28, height: 28, borderRadius: "50%", background: "rgba(255,255,255,0.1)", display: "flex", alignItems: "center", justifyContent: "center", color: Z.navyText }}><Icon name="user" size={15} /></div>
           <div style={{ flex: 1, overflow: "hidden" }}>
-            <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "#FFFFFF" }}>IT Admin</p>
-            <p style={{ margin: 0, fontSize: 11, color: Z.navyText }}>admin@company.com</p>
+            <p data-me-name style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "#FFFFFF", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {signedIn ? me.name : "IT Admin"}{signedIn && <span data-me-role style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 700, padding: "1px 6px", borderRadius: 100, background: "rgba(255,255,255,0.14)", color: "#fff", verticalAlign: "middle" }}>{me.role === "admin" ? "ADMIN" : me.role === "viewer" ? "VIEWER" : "NO ROLE"}</span>}
+            </p>
+            <p data-me-email style={{ margin: 0, fontSize: 11, color: Z.navyText, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{signedIn ? me.email : "admin@company.com"}</p>
           </div>
         </div>
       </div>

@@ -14,8 +14,15 @@ import Categories from "./pages/Categories";
 import ZyloSync from "./pages/ZyloSync";
 import ShadowIT from "./pages/ShadowIT";
 import DataHealth from "./pages/DataHealth";
+import Access from "./pages/Access";
+import { MeProvider, useMe, NoAccess, ViewerBanner, SessionBanner, Toast } from "./auth/MeContext";
 
 export default function App() {
+  return <MeProvider><Shell /></MeProvider>;
+}
+
+function Shell() {
+  const { me } = useMe();
   const [page, setPage] = useState("dashboard");
   const [workflowPrefill, setWorkflowPrefill] = useState(null);   // "Start Workflow" on an app opens the Reclamation form
 
@@ -39,17 +46,26 @@ export default function App() {
     zylo: <ZyloSync />,
     shadow: <ShadowIT />,
     health: <DataHealth />,
+    access: <Access />,
     sync: <SyncStatus />,
     settings: <Settings />,
     "integration-library": <IntegrationLibrary />,
   };
 
+  if (!me) return <div data-screen="loading" style={{ height: "100vh", background: "#F4F6FA" }} />;       // a moment, while Tab finds out who you are
+  if (me.enforcing && me.role === "none") return <NoAccess me={me} />;          // only when roles are really being enforced: in log mode nobody is turned away
+
   return (
     <div style={{ display: "flex", height: "100vh", overflow: "hidden", fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}>
       <Sidebar active={page} onNav={setPage} />
-      <main style={{ flex: 1, overflowY: "auto", background: "#F4F6FA", padding: "2rem 2.5rem" }}>
-        {pages[page] || <Analytics />}
-      </main>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+        <SessionBanner />
+        <ViewerBanner />
+        <main style={{ flex: 1, overflowY: "auto", background: "#F4F6FA", padding: "2rem 2.5rem" }}>
+          {pages[page] || <Analytics />}
+        </main>
+      </div>
+      <Toast />
     </div>
   );
 }

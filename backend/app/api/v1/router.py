@@ -1,7 +1,8 @@
-from fastapi import APIRouter
-from app.api.v1.endpoints import apps, contracts, sync, dashboard, settings, integrations, connectors, reclamation, app_activity, app_details, payments, app_icons, analytics, assistant, categories, zylo, discovery, health
+from fastapi import APIRouter, Depends
+from app.api.v1.access_dependency import require_access
+from app.api.v1.endpoints import apps, contracts, sync, dashboard, settings, integrations, connectors, reclamation, app_activity, app_details, payments, app_icons, analytics, assistant, categories, zylo, discovery, health, access
 
-api_router = APIRouter()
+api_router = APIRouter(dependencies=[Depends(require_access)])        # who is asking, and may they: runs before every route below
 api_router.include_router(apps.router)
 api_router.include_router(contracts.router)
 api_router.include_router(sync.router)
@@ -21,3 +22,4 @@ api_router.include_router(categories.router)
 api_router.include_router(zylo.router)
 api_router.include_router(discovery.router)
 api_router.include_router(health.router)
+api_router.include_router(access.router)
