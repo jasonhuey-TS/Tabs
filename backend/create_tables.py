@@ -23,6 +23,7 @@ MIGRATIONS = [
     "ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS app_function VARCHAR(120)",
     "ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS app_subcategory VARCHAR(120)",
     "ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS app_functions JSON",
+    "ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS zylo_category VARCHAR(120)",
     "UPDATE app_settings SET app_functions = json_build_array(app_function) WHERE app_function IS NOT NULL AND app_function <> '' AND app_functions IS NULL",
     "ALTER TABLE reclamation_workflows ADD COLUMN IF NOT EXISTS user_emails JSON",
     "ALTER TABLE app_payments ADD COLUMN IF NOT EXISTS payment_type VARCHAR(16) DEFAULT 'ap'",

@@ -28,3 +28,14 @@ async def import_preview(payload: dict = Body(...), db: AsyncSession = Depends(g
 async def import_commit(payload: dict = Body(...), db: AsyncSession = Depends(get_db)):
     return await CategoryService(db).commit(payload.get("text"), payload.get("mapping"), payload.get("value_map"), payload.get("decisions"),
                                             payload.get("overwrite", False), payload.get("file_name") or "upload.csv")
+
+
+@router.get("/zylo-gaps")
+async def zylo_gaps(db: AsyncSession = Depends(get_db)):
+    return await CategoryService(db).zylo_gaps()
+
+
+@router.post("/zylo-rules")
+async def zylo_rules(payload: dict = Body(...), db: AsyncSession = Depends(get_db)):
+    return await CategoryService(db).apply_rules(payload.get("mappings"))
+

@@ -76,6 +76,26 @@ def suggest_category(value) -> str:
     return "other"
 
 
+def rule_key(name) -> str:
+    """How a name is remembered when someone teaches Tab what it means: capitals and spacing don't matter."""
+    return re.sub(r"\s+", " ", str(name or "").strip().lower())[:160]
+
+
+def pick_category(subcategory, category, functions, rules=None):
+    """(Tab category, the name that decided it). Looks at the finest name first (subcategory, then category, then each function) and, for each,
+    uses a mapping someone taught Tab before the built-in keywords. 'other' (and the first name given) when nothing fits."""
+    rules = rules or {}
+    names = [v for v in (subcategory, category, *list(functions or [])[:5]) if v]
+    for v in names:
+        taught = rules.get(rule_key(v))
+        if taught in CATEGORIES and taught != "other":
+            return taught, v
+        guess = suggest_category(v)
+        if guess != "other":
+            return guess, v
+    return "other", (names[0] if names else "")
+
+
 def clean_function(value):
     text = " ".join(str(value or "").split())[:MAX_FUNCTION]
     return text or None

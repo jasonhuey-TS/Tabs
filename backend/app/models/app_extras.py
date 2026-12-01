@@ -31,6 +31,7 @@ class AppSetting(Base):
     certifications: Mapped[list | None] = mapped_column(JSON)          # e.g. SOC 2, ISO 27001 (entered by hand)
     app_subcategory: Mapped[str | None] = mapped_column(String(120))   # e.g. "Accounting & Finance"
     app_functions: Mapped[list | None] = mapped_column(JSON)           # what the app is for, e.g. ["Expense Management"]; finer than the 12 categories, and an app can have several
+    zylo_category: Mapped[str | None] = mapped_column(String(120))     # Zylo's own top-level category for the app (e.g. "Office"), kept so Tab can show why an app is "Other"
 
 
 class SavedFilter(Base):
@@ -217,4 +218,13 @@ class AccessGroups(Base):
     email: Mapped[str] = mapped_column(String(255), primary_key=True)
     groups: Mapped[str | None] = mapped_column(Text)               # a JSON list
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CategoryRule(Base):
+    """Something someone taught Tab: when another tool (Zylo) calls an app this, it belongs in this Tab category. Used by every Zylo sync from then on."""
+    __tablename__ = "category_rules"
+    name_key: Mapped[str] = mapped_column(String(160), primary_key=True)            # the other tool's name, lower-cased with spacing tidied
+    label: Mapped[str] = mapped_column(String(160))                                  # the name as it was written
+    category: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

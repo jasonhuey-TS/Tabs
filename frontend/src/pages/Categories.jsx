@@ -153,6 +153,67 @@ function Importer({ onDone }) {
   );
 }
 
+const go = page => window.dispatchEvent(new CustomEvent("tab:navigate", { detail: { page } }));
+const eg = list => (list.length ? `For example: ${list.join(", ")}.` : "");
+
+/** Why apps are still "Other", and a way to teach Tab what each of Zylo's names means. */
+function Gaps({ onChanged }) {
+  const [g, setG] = useState(null);
+  const [picks, setPicks] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const load = useCallback(() => api.get("/categories/zylo-gaps").then(setG).catch(() => setG(null)), []);
+  useEffect(() => { load(); }, [load]);
+  if (!g) return null;
+  const chosen = Object.entries(picks).filter(([, v]) => v);
+  async function apply(mappings) {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api.post("/categories/zylo-rules", { mappings });
+      setMsg({ tone: "green", text: r.apps_updated ? `${r.rules_saved ? `Saved ${r.rules_saved} choice${r.rules_saved === 1 ? "" : "s"}. ` : ""}${r.apps_updated} app${r.apps_updated === 1 ? "" : "s"} now ${r.apps_updated === 1 ? "has" : "have"} a category. Future Zylo syncs will use your choices.` : "Nothing needed filling." });
+      setPicks({}); await load(); onChanged();
+    } catch (e) { setMsg({ tone: "red", text: e.message || "That didn't work." }); }
+    setBusy(false);
+  }
+  const row = (key, tone, title, text, action) => (
+    <div key={key} data-gap={key} style={{ display: "flex", gap: 12, alignItems: "center", padding: "10px 0", borderTop: `1px solid ${Z.border}`, flexWrap: "wrap" }}>
+      <div style={{ flex: 1, minWidth: 260 }}><div style={{ fontWeight: 600, fontSize: 14 }}>{title}</div><div style={{ fontSize: 13, color: Z.textSecondary, lineHeight: 1.5 }}>{text}</div></div>{action}
+    </div>);
+  const btn = primary => ({ padding: "7px 14px", borderRadius: 8, border: `1px solid ${primary ? Z.accent : Z.border}`, background: primary ? Z.accent : "#fff", color: primary ? "#fff" : Z.textPrimary, fontWeight: 600, fontSize: 13, cursor: "pointer" });
+  return (
+    <div style={{ ...card, padding: "16px 20px", marginBottom: 20 }} data-card="gaps">
+      <div style={{ fontSize: 15, fontWeight: 600 }}>Why are apps still “Other”?</div>
+      {g.other_apps === 0 ? <div data-gaps-done style={{ fontSize: 13, color: Z.textSecondary, marginTop: 6 }}>Every app has a category.</div> : (<>
+        <div data-gaps-total style={{ fontSize: 13, color: Z.textSecondary, margin: "4px 0 6px" }}><strong>{g.other_apps.toLocaleString()}</strong> apps are in “Other”. Here is why, and what you can do about each group.</div>
+        {g.ready.count > 0 && row("ready", "green", `${g.ready.count.toLocaleString()} can be filed right now`, `Tab already knows which category these belong in from what Zylo told it. ${eg(g.ready.examples)}`,
+          <button style={btn(true)} disabled={busy} onClick={() => apply([])}>{busy ? "Filing…" : "Fill them now"}</button>)}
+        {g.unmapped_names > 0 && (
+          <div data-gap="unmapped" style={{ padding: "10px 0", borderTop: `1px solid ${Z.border}` }}>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>{g.unmapped_apps.toLocaleString()} apps have a Zylo name Tab doesn't know how to file</div>
+            <div style={{ fontSize: 13, color: Z.textSecondary, lineHeight: 1.5, marginBottom: 8 }}>Choose a category for each Zylo name below. Tab files every app with that name, and remembers your choice for every later sync.{g.rules > 0 ? ` You've taught it ${g.rules.toLocaleString()} name${g.rules === 1 ? "" : "s"} so far.` : ""}</div>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead><tr>{["Zylo calls it", "Apps", "For example", "Tab category"].map(h => <th key={h} style={{ textAlign: "left", padding: "6px 8px", fontSize: 11, color: Z.textMuted, textTransform: "uppercase", background: "#F8FAFC" }}>{h}</th>)}</tr></thead>
+              <tbody>{g.unmapped.map(u => (
+                <tr key={u.name} data-unmapped-row={u.name}>
+                  <td style={{ padding: "6px 8px", fontWeight: 600 }}>{u.name}</td><td style={{ padding: "6px 8px" }}>{u.apps.toLocaleString()}</td><td style={{ padding: "6px 8px", color: Z.textSecondary }}>{u.examples.join(", ")}</td>
+                  <td style={{ padding: "6px 8px" }}><select aria-label={`Tab category for ${u.name}`} value={picks[u.name] || ""} onChange={e => setPicks(p => ({ ...p, [u.name]: e.target.value }))} style={{ padding: "5px 8px", borderRadius: 6, border: `1px solid ${Z.border}`, fontSize: 13 }}>
+                    <option value="">Leave as Other</option>{g.categories.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}</select></td>
+                </tr>))}</tbody>
+            </table>
+            {g.unmapped_names > g.unmapped.length && <div style={{ fontSize: 12, color: Z.textMuted, marginTop: 6 }}>Showing the {g.unmapped.length} names that cover the most apps, of {g.unmapped_names.toLocaleString()}.</div>}
+            <div style={{ marginTop: 10 }}><button data-save style={{ ...btn(true), opacity: chosen.length && !busy ? 1 : 0.5 }} disabled={!chosen.length || busy}
+              onClick={() => apply(chosen.map(([name, category]) => ({ name, category })))}>{busy ? "Saving…" : chosen.length ? `Save ${chosen.length} choice${chosen.length === 1 ? "" : "s"} and file the apps` : "Choose a category above"}</button></div>
+          </div>)}
+        {g.no_category.count > 0 && row("no_category", "amber", `${g.no_category.count.toLocaleString()} are matched to Zylo, but Zylo has no category for them`, `Either Zylo has none, or Tab hasn't collected it yet (run Sync now on the Zylo Sync page and check again). ${eg(g.no_category.examples)}`,
+          <button style={btn(false)} onClick={() => go("zylo")}>Open Zylo Sync</button>)}
+        {g.unmatched.count > 0 && row("unmatched", "red", `${g.unmatched.count.toLocaleString()} aren't matched to an app in Zylo`, `Tab has nothing from Zylo to go on. Match them on the Zylo Sync page, or set a category by hand on the app's App Info tab. ${eg(g.unmatched.examples)}`,
+          <button style={btn(false)} onClick={() => go("zylo")}>Open Zylo Sync</button>)}
+      </>)}
+      {msg && <Note tone={msg.tone === "green" ? "green" : "red"}>{msg.text}</Note>}
+    </div>
+  );
+}
+
 export default function Categories() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -171,6 +232,7 @@ export default function Categories() {
         {[["Apps", data.total, "in Tab"], ["With a category", data.with_category, `${pct(data.with_category)}% (not “Other”)`], ["With a subcategory", data.with_subcategory, `${pct(data.with_subcategory)}%`], ["With a function", data.with_function, `${pct(data.with_function)}%`]].map(([l, v, s]) => (
           <div key={l} style={{ ...card, padding: "16px 20px" }} data-stat={l}><div style={{ fontSize: 13, color: Z.textSecondary }}>{l}</div><div style={{ fontSize: 30, fontWeight: 500, margin: "6px 0 2px" }}>{v.toLocaleString()}</div><div style={{ fontSize: 12.5, color: Z.textMuted }}>{s}</div></div>))}
       </div>
+      <Gaps onChanged={load} />
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: 20, marginBottom: 20 }}>
         <div style={{ ...card, padding: "16px 20px" }} data-card="by-category">
           <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 10 }}>By category</div>

@@ -96,25 +96,28 @@ async def match_apps(db, zapps) -> dict:
 async def apply_app_details(db, zapps, stats, app_map) -> dict:
     """Fill category, subcategory, functions, owners, department and website from Zylo, only where Tab has nothing yet."""
     from app.services.app_events import record_event
-    from app.services.category_import import driving_value, suggest_category
+    from app.models.app_extras import CategoryRule
+    from app.services.category_import import pick_category
     if not app_map:
         return {"categories_set": 0, "apps_filled": 0}
     ids = [uuid.UUID(v) for v in set(app_map.values())]
     cats = {str(i): getattr(c, "value", c) for i, c in (await db.execute(select(App.id, App.category).where(App.id.in_(ids)))).all()}
     current = {str(r[0]): r[1:] for r in (await db.execute(
         select(AppSetting.app_id, AppSetting.owner_email, AppSetting.business_owner, AppSetting.department, AppSetting.website,
-               AppSetting.app_subcategory, AppSetting.app_functions).where(AppSetting.app_id.in_(ids)))).all()}
+               AppSetting.app_subcategory, AppSetting.app_functions, AppSetting.zylo_category).where(AppSetting.app_id.in_(ids)))).all()}
+    rules = {k: c for k, c in (await db.execute(select(CategoryRule.name_key, CategoryRule.category))).all()}
     by_zid = {str(z.get("id")): z for z in zapps}
     merged = {}                                          # Several Zylo apps can be one Tab app (a Zylo "Zoom" and "Zoom Phone"): combine them so each Tab app is written once
     for zid, app_id in app_map.items():
         za, st = by_zid.get(zid) or {}, stats.get(zid) or {}
         sub, category, functions = clean(za.get("subcategory"), 120), clean(za.get("category"), 120), function_names(st)
-        driver = driving_value(sub or "", category or "", functions)
-        new_cat = suggest_category(driver) if driver else "other"
-        owner_e, biz, dept, site, cur_sub, cur_fn = (list(current.get(app_id) or ()) + [None] * 6)[:6]
+        new_cat, _driver = pick_category(sub or "", category or "", functions, rules)
+        owner_e, biz, dept, site, cur_sub, cur_fn, cur_zcat = (list(current.get(app_id) or ()) + [None] * 7)[:7]
         entry = merged.setdefault(app_id, {"cat": None, "row": {}})
         if new_cat != "other" and entry["cat"] is None:
             entry["cat"] = new_cat
+        if category and category != cur_zcat:                       # Zylo's own category is Zylo's to say, so it follows Zylo (nobody edits it in Tab)
+            entry["row"].setdefault("zylo_category", category)
         for col, value, have in (("app_subcategory", sub, cur_sub), ("app_functions", functions or None, cur_fn),
                                  ("owner_email", clean(za.get("application_owner_user_email") or za.get("it_owner_user_email")), owner_e),
                                  ("business_owner", clean(za.get("business_owner_user_email")), biz), ("department", clean(za.get("business_unit")), dept),
@@ -138,7 +141,7 @@ async def apply_app_details(db, zapps, stats, app_map) -> dict:
             bits.append(f"category {entry['cat']}")
         if row:
             fills.append({"app_id": uuid.UUID(app_id), **row})
-            bits += [c.replace("app_", "").replace("_", " ") for c in row]
+            bits += [c.replace("app_", "").replace("_", " ") for c in row if c != "zylo_category"]      # remembering Zylo's own label isn't worth a line in the app's history
         if bits:
             events.append((uuid.UUID(app_id), "Zylo sync filled in: " + ", ".join(bits)))
     for cat, app_ids in cat_groups.items():
@@ -154,7 +157,7 @@ async def apply_app_details(db, zapps, stats, app_map) -> dict:
             await db.execute(stmt.on_conflict_do_update(index_elements=["app_id"], set_={c: getattr(stmt.excluded, c) for c in cols}))
     for app_uuid, text in events[:MAX_EVENTS]:
         await record_event(db, app_uuid, "zylo_sync", text)
-    return {"categories_set": sum(len(v) for v in cat_groups.values()), "apps_filled": len(fills)}
+    return {"categories_set": sum(len(v) for v in cat_groups.values()), "apps_filled": sum(1 for f in fills if set(f) - {"app_id", "zylo_category"})}
 
 
 # -------------------------------------------------------------------------------------------- contracts

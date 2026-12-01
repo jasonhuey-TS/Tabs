@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.models import App, AppCategory
-from app.models.app_extras import AppAlias, AppSetting
+from app.models.app_extras import AppAlias, AppSetting, CategoryRule, ExternalLink
 from app.services import category_import as ci
 from app.services import payment_import as pi
 from app.services.app_events import record_event
@@ -40,6 +40,64 @@ class CategoryService:
         return {"total": total, "with_category": total - counts["other"], "with_subcategory": with_sub, "with_function": with_function,
                 "by_category": [{"category": c, "label": ci.LABELS[c], "count": counts[c]} for c in ci.CATEGORIES],
                 "top_functions": [{"function": f, "apps": n} for f, n in sorted(functions.items(), key=lambda kv: (-kv[1], kv[0]))[:15]]}
+
+    async def _rules(self) -> dict:
+        return {k: c for k, c in (await self.db.execute(select(CategoryRule.name_key, CategoryRule.category))).all()}
+
+    async def _other_apps(self):
+        """Every app still in 'Other', with what Zylo told Tab about it: [(id, name, zylo category, subcategory, functions)]."""
+        rows = (await self.db.execute(select(App.id, App.name, App.category, AppSetting.zylo_category, AppSetting.app_subcategory, AppSetting.app_functions)
+                                      .select_from(App).outerjoin(AppSetting, AppSetting.app_id == App.id).order_by(App.name))).all()
+        return [(i, n, z, s, list(f or [])) for i, n, c, z, s, f in rows if _val(c) == "other"]
+
+    async def zylo_gaps(self) -> dict:
+        """Why apps are still 'Other': not matched to Zylo, matched but Zylo has no category, ready to fill from what Tab already knows,
+        or Zylo has a name Tab doesn't know how to file (those are what someone can teach it)."""
+        rules = await self._rules()
+        matched = {str(i) for (i,) in (await self.db.execute(select(ExternalLink.local_id).where(ExternalLink.source == "zylo", ExternalLink.kind == "application",
+                                                                                                  ExternalLink.status == "matched", ExternalLink.local_id.is_not(None)))).all()}
+        unmatched, no_category, ready, groups = [], [], [], {}
+        for app_id, name, zcat, sub, fns in await self._other_apps():
+            if not (zcat or sub or fns):
+                (no_category if str(app_id) in matched else unmatched).append(name)
+                continue
+            cat, driver = ci.pick_category(sub or "", zcat or "", fns, rules)
+            if cat != "other":
+                ready.append(name)
+                continue
+            g = groups.setdefault(ci.rule_key(driver), {"name": driver, "apps": 0, "examples": []})
+            g["apps"] += 1
+            if len(g["examples"]) < 3:
+                g["examples"].append(name)
+        unmapped = sorted(groups.values(), key=lambda g: (-g["apps"], g["name"].lower()))
+        part = lambda items: {"count": len(items), "examples": items[:5]}
+        return {"other_apps": len(unmatched) + len(no_category) + len(ready) + sum(g["apps"] for g in unmapped), "unmatched": part(unmatched), "no_category": part(no_category), "ready": part(ready),
+                "unmapped": unmapped[:80], "unmapped_apps": sum(g["apps"] for g in unmapped), "unmapped_names": len(unmapped), "rules": len(rules),
+                "categories": [{"value": c, "label": ci.LABELS[c]} for c in ci.CATEGORIES if c != "other"]}
+
+    async def apply_rules(self, mappings) -> dict:
+        """Remember what someone taught Tab (Zylo name -> Tab category), then file every 'Other' app that can now be filed. Later Zylo syncs use the same rules."""
+        valid, saved = {c for c in ci.CATEGORIES if c != "other"}, 0
+        for m in mappings or []:
+            name, cat = str((m or {}).get("name") or "").strip()[:160], str((m or {}).get("category") or "").strip().lower()
+            if not name or cat not in valid:
+                continue
+            stmt = pg_insert(CategoryRule).values(name_key=ci.rule_key(name), label=name, category=cat)
+            await self.db.execute(stmt.on_conflict_do_update(index_elements=["name_key"], set_={"label": stmt.excluded.label, "category": stmt.excluded.category}))
+            saved += 1
+        rules, groups, events = await self._rules(), defaultdict(list), []
+        for app_id, name, zcat, sub, fns in await self._other_apps():
+            cat, driver = ci.pick_category(sub or "", zcat or "", fns, rules)
+            if cat != "other":
+                groups[cat].append(app_id)
+                events.append((app_id, f"Category set to {ci.LABELS[cat]}, from Zylo's \"{driver}\""))
+        for cat, ids in groups.items():
+            for i in range(0, len(ids), CHUNK):
+                await self.db.execute(update(App).where(App.id.in_(ids[i:i + CHUNK])).values(category=AppCategory(cat)))
+        for app_id, text in events[:200]:
+            await record_event(self.db, app_id, "categories", text)
+        await self.db.commit()
+        return {"rules_saved": saved, "apps_updated": len(events)}
 
     async def export_csv(self) -> str:
         rows = (await self.db.execute(select(App.name, App.vendor, App.category, AppSetting.app_subcategory, AppSetting.app_functions).select_from(App)
