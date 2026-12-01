@@ -89,6 +89,7 @@ class ZyloConnector(GlobalConnector):
         steps=(
             "In Zylo, open Admin and the Company Tokens tab (you need Zylo admin permission), then choose Request Token.",
             "Give the token read access to applications, contracts and spend (applications:read, contracts:read, spend:read).",
+            "Optional: also add team:read. It lets the 'Compare with Zylo' panel on an app's Overview show, person by person, why Zylo and Tab count a different number of active people.",
             "Copy the Token ID and Token Secret straight away: the secret is shown only once.",
             "Paste both here. Leave 'Sync spend from' empty unless Tab already holds uploaded payments (then enter the first month it does not).",
         ),

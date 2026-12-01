@@ -19,6 +19,7 @@ from app.models.connector_config import ConnectorConfig
 from app.models.contract import Contract
 from app.models.reclamation import ReclamationItem
 from app.services.app_events import record_event
+from app.services.activity_buckets import activity_buckets
 from app.services.category_import import CATEGORIES, LABELS
 from app.services.reclamation_service import ReclamationService, parse_uuid, seat_savings_cents
 
@@ -528,6 +529,7 @@ class AppDetailsService:
             return last is not None and last >= cutoff
         active = sum(1 for last, _label in people if is_active(last))
         provisioned = {"total": len(people), "active": active, "inactive": len(people) - active,
+                       "buckets": activity_buckets([last for last, _label in people], now),
                        "by_license": dict(Counter((label or "unlabelled") for _l, label in people))}
 
         # licences, contracts, payments

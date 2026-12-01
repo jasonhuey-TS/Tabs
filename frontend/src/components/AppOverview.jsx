@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { api } from "../api/client";
+import ZyloCompare from "./ZyloCompare";
 
 const Z = {
   accent: "#4B5EDE", textPrimary: "#111827", textSecondary: "#6B7280", textMuted: "#9CA3AF", border: "#E2E8F0", cardBg: "#FFFFFF",
@@ -99,11 +100,43 @@ export function LineChart({ labels, series, yFormat, label }) {
 // ───────────────────────────────────────────────────────────── cards
 const card = { background: Z.cardBg, border: `1px solid ${Z.border}`, borderRadius: 12, boxShadow: "0 1px 3px rgba(0,0,0,0.04)" };
 
+/** A segmented bar. Hover (or tab to) a segment for a bubble with its label, share and count, e.g. "Active in the past 30 days / 26% (65) of 249 users".
+ *  parts: [{ value, color, label, unit?, format? }]. `format` turns a value into text (money bars), `unit` is the noun after the total (users, seats). */
 function Bar({ parts }) {
+  const [hover, setHover] = useState(null);
+  const [width, setWidth] = useState(0);
+  const box = useRef(null);
+  const enter = i => { setWidth(box.current ? box.current.offsetWidth : 0); setHover(i); };
   const total = parts.reduce((a, p) => a + p.value, 0);
+  let before = 0;
+  const spans = parts.filter(p => p.value > 0).map(p => { const start = before; before += p.value; return { ...p, center: total ? ((start + p.value / 2) / total) * 100 : 0 }; });
+  const show = (p, v) => (p.format ? p.format(v) : Number(v).toLocaleString("en-US"));
+  const share = v => { const x = (100 * v) / total; return x > 0 && x < 1 ? "<1" : Math.round(x); };
+  const detail = p => `${share(p.value)}% (${show(p, p.value)}) of ${show(p, total)}${p.unit ? ` ${p.unit}` : ""}`;
+  const name = p => p.label || p.title;
+  const active = hover !== null ? spans[hover] : null;
+  const edge = "1px solid #CBD2DC";
+  // The bubble may reach past the bar into the card's padding (22px), but never past the card, so it is as wide as fits (up to 240px) and slid back inside if the part is near an edge.
+  const PAD = 22, bubble = Math.min(240, width + 2 * PAD);
+  const left = active ? Math.max(-PAD, Math.min((active.center / 100) * width - bubble / 2, width + PAD - bubble)) : 0;
   return (
-    <div style={{ display: "flex", height: 14, borderRadius: 4, overflow: "hidden", background: Z.grey, marginTop: 14 }}>
-      {total > 0 && parts.filter(p => p.value > 0).map((p, i) => <div key={i} title={p.title} style={{ flex: p.value, background: p.color }} />)}
+    <div data-bar ref={box} style={{ position: "relative", marginTop: 14 }}>
+      <div style={{ display: "flex", height: 14, borderRadius: 4, overflow: "hidden", background: Z.grey }}>
+        {total > 0 && spans.map((p, i) => (
+          <div key={i} data-bar-segment={name(p)} tabIndex={0} aria-label={`${name(p)}: ${detail(p)}`}
+               onMouseEnter={() => enter(i)} onMouseLeave={() => setHover(null)} onFocus={() => enter(i)} onBlur={() => setHover(null)}
+               style={{ flex: p.value, minWidth: 4, background: p.color, opacity: hover === null || hover === i ? 1 : 0.72, transition: "opacity 0.1s", outline: "none" }} />
+        ))}
+      </div>
+      {active && (<>
+        <div data-tooltip role="tooltip" style={{ position: "absolute", zIndex: 20, pointerEvents: "none", boxSizing: "border-box", width: bubble, bottom: "calc(100% + 12px)", left,
+                                                    background: "#fff", border: edge, borderRadius: 10, padding: "11px 14px", boxShadow: "0 6px 18px rgba(17,24,39,0.12)" }}>
+          <div data-tooltip-title style={{ fontWeight: 700, fontSize: 14.5, color: Z.textPrimary }}>{name(active)}</div>
+          <div data-tooltip-detail style={{ fontSize: 13.5, color: Z.textSecondary, marginTop: 2 }}>{detail(active)}</div>
+        </div>
+        <div aria-hidden="true" style={{ position: "absolute", zIndex: 21, pointerEvents: "none", bottom: "calc(100% + 6px)", left: `${active.center}%`, width: 12, height: 12, background: "#fff",
+                                         borderRight: edge, borderBottom: edge, transform: "translateX(-50%) rotate(45deg)" }} />
+      </>)}
     </div>
   );
 }
@@ -162,6 +195,7 @@ export default function AppOverview({ app, onJump }) {
   const [m, setM] = useState(null);
   const [error, setError] = useState(null);
   const [mode, setMode] = useState("monthly");
+  const [comparing, setComparing] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,7 +209,8 @@ export default function AppOverview({ app, onJump }) {
   if (!m) return <div style={{ padding: "2rem", textAlign: "center", color: Z.textMuted }}>Loading metrics…</div>;
 
   const p = m.provisioned, pay = m.payments, seats = m.seats, r = m.renewal;
-  const paidBar = [{ value: pay.paid_last_12_months_cents, color: Z.blue, title: "Paid" }, { value: Math.max(0, pay.annual_cost_cents - pay.paid_last_12_months_cents), color: "#CFE6FF", title: "Not yet paid" }];
+  const paidBar = [{ value: pay.paid_last_12_months_cents, color: Z.blue, label: "Paid in the last 12 months", format: full },
+                   { value: Math.max(0, pay.annual_cost_cents - pay.paid_last_12_months_cents), color: "#CFE6FF", label: "Annual cost not yet paid", format: full }];
 
   const paymentSlides = [
     { title: "Annual Payments", value: compact(pay.paid_last_12_months_cents),
@@ -189,12 +224,20 @@ export default function AppOverview({ app, onJump }) {
     { title: "Provisioned Users", value: p.total.toLocaleString(),
       lines: [{ color: Z.orange, text: `Active Users: ${pct(p.active, p.total)}% (${p.active.toLocaleString()} out of ${p.total.toLocaleString()})` },
               { color: Z.purple, text: `Inactive Users: ${pct(p.inactive, p.total)}% (${p.inactive.toLocaleString()} out of ${p.total.toLocaleString()})` }],
-      bar: [{ value: p.active, color: `linear-gradient(90deg, ${Z.orange}, #F7C99B)`, title: "Active" }, { value: p.inactive, color: `linear-gradient(90deg, ${Z.purple}, #D2B8EE)`, title: "Inactive" }] },
+      bar: [{ value: p.active, color: `linear-gradient(90deg, ${Z.orange}, #F7C99B)`, label: `Active in the past ${m.threshold} days`, unit: "users" },
+            { value: p.inactive, color: `linear-gradient(90deg, ${Z.purple}, #D2B8EE)`, label: `Not active in the past ${m.threshold} days`, unit: "users" }] },
+    ...(p.buckets ? [(() => {
+      const bk = p.buckets;
+      const bands = [["d30", "Active in the past 30 days", Z.blue], ["d60", "Active 31 to 60 days ago", Z.green], ["d90", "Active 61 to 90 days ago", Z.orange], ["older", "Last active over 90 days ago", Z.purple], ["none", "No activity on record", "#B8BFCC"]];
+      return { title: "Last Activity", value: p.total.toLocaleString(),
+               lines: bands.filter(([k]) => bk[k] > 0).map(([k, label, color]) => ({ color, text: `${label}: ${pct(bk[k], p.total)}% (${bk[k].toLocaleString()} of ${p.total.toLocaleString()})` })),
+               bar: bands.map(([k, label, color]) => ({ value: bk[k], color, label, unit: "users" })) };
+    })()] : []),
     seats ? { title: "Seat Utilization", value: (seats.purchased || 0).toLocaleString(),
               lines: [{ color: Z.blue, text: `Assigned: ${seats.assigned.toLocaleString()} of ${seats.purchased.toLocaleString()} purchased` },
                       { color: Z.green, text: `Active: ${seats.active.toLocaleString()}${seats.utilization_pct !== null ? ` (${Math.round(seats.utilization_pct)}% utilization)` : ""}` },
                       ...(seats.waste_cost_cents ? [{ color: Z.red, text: `Unused seats cost about ${full(seats.waste_cost_cents)} a year` }] : [])],
-              bar: [{ value: seats.active, color: Z.green, title: "Active" }, { value: Math.max(0, seats.purchased - seats.active), color: Z.grey, title: "Unused" }] }
+              bar: [{ value: seats.active, color: Z.green, label: "Active seats", unit: "seats" }, { value: Math.max(0, seats.purchased - seats.active), color: Z.grey, label: "Unused seats", unit: "seats" }] }
           : { title: "Seat Utilization", value: "—", lines: [{ text: "No license on file. Import one on the Licenses page to see seat utilization." }] },
   ];
 
@@ -209,6 +252,7 @@ export default function AppOverview({ app, onJump }) {
 
   return (
     <div>
+      {comparing && <ZyloCompare app={app} onClose={() => setComparing(false)} />}
       <div style={{ textAlign: "right", marginBottom: 14 }}>
         <button onClick={() => onJump("contracts")} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 17, fontWeight: 500, color: renewalColor }}>
           {renewalText}<span title={r.source === "license" ? "From the license's next billing date" : r.source === "contract" ? "From the soonest active contract" : "Add a contract with an end date, or a license with a billing date"} style={{ marginLeft: 6, fontSize: 13 }}>ⓘ</span>
@@ -222,6 +266,9 @@ export default function AppOverview({ app, onJump }) {
             <CarouselCard title="Provisioned Users" info={`People assigned in Okta. Active means activity within ${m.threshold} days (change it with Activity Threshold).`} slides={userSlides} testId="users" />
           </div>
 
+          <div style={{ textAlign: "right", marginTop: -8 }}>
+            <button data-open-compare onClick={() => setComparing(true)} style={{ background: "none", border: "none", padding: 0, color: Z.accent, fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>Compare these numbers with Zylo</button>
+          </div>
           <div style={{ ...card, padding: "18px 22px" }} data-card="security">
             <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 10 }}>Security</div>
             <div style={{ fontSize: 11, fontWeight: 700, color: Z.textSecondary, letterSpacing: "0.06em", marginBottom: 8 }}>CERTIFICATIONS / STANDARDS</div>
